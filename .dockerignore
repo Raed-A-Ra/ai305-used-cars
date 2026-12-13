@@ -1,0 +1,9 @@
+.conda/
+.git/
+data/
+figures/
+results/
+*.ipynb
+.ipynb_checkpoints/
+__pycache__/
+models/best_classifier_options.*

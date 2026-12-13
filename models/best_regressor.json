@@ -1,0 +1,31 @@
+{
+  "task": "regression",
+  "target": "Price (SAR)",
+  "model": "SVR",
+  "features": [
+    "Year",
+    "Mileage",
+    "Engine_Size",
+    "Make",
+    "Type",
+    "Origin",
+    "Color",
+    "Options",
+    "Fuel_Type",
+    "Gear_Type",
+    "Region"
+  ],
+  "best_params": {
+    "regressor__model__C": "30",
+    "regressor__model__epsilon": "0.1",
+    "regressor__model__gamma": "0.03"
+  },
+  "test_metrics": {
+    "MAE": 14534.529818826119,
+    "RMSE": 37292.257607740874,
+    "R2": 0.7790799513047244,
+    "MAPE %": 19.088147947623952
+  },
+  "valid_for": "cars with a fixed asking price >= 5000 SAR",
+  "median_abs_pct_error": 12.097963784822435
+}

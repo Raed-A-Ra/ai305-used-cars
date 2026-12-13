@@ -1,0 +1,41 @@
+{
+  "task": "classification",
+  "target": "Options",
+  "classes": [
+    "Standard",
+    "Semi Full",
+    "Full"
+  ],
+  "model": "Random Forest",
+  "file": "models/best_classifier_options.joblib",
+  "features": [
+    "Year",
+    "Mileage",
+    "Engine_Size",
+    "Price",
+    "Negotiable",
+    "Make",
+    "Type",
+    "Origin",
+    "Color",
+    "Fuel_Type",
+    "Gear_Type",
+    "Region"
+  ],
+  "best_params": {
+    "model__class_weight": "balanced_subsample",
+    "model__max_depth": "None",
+    "model__max_features": "0.3",
+    "model__min_samples_leaf": "3"
+  },
+  "test_metrics": {
+    "accuracy": 0.5884184308841843,
+    "balanced acc": 0.5686190976013823,
+    "precision (macro)": 0.5674242424242424,
+    "recall (macro)": 0.5686190976013823,
+    "F1 (macro)": 0.566999220490966,
+    "F1 (weighted)": 0.5834781211764767,
+    "train F1 (macro)": 0.907172786447992,
+    "CV F1 (macro)": 0.5800155882772262
+  }
+}

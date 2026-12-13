@@ -1,0 +1,11 @@
+# Runtime dependencies of the API (used by the Dockerfile).
+# scikit-learn, numpy, pandas and joblib are pinned to the versions the models were trained with:
+# a pickled pipeline is only guaranteed to load in the same scikit-learn version.
+fastapi==0.168.0
+uvicorn==0.56.0
+pydantic==2.11.3
+scikit-learn==1.8.0
+numpy==2.4.4
+pandas==3.0.5
+scipy==1.17.1
+joblib==1.5.3

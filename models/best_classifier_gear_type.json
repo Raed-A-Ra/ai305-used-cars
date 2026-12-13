@@ -1,0 +1,43 @@
+{
+  "task": "classification",
+  "target": "Gear_Type",
+  "classes": [
+    "Automatic",
+    "Manual"
+  ],
+  "model": "Random Forest",
+  "file": "models/best_classifier_gear_type.joblib",
+  "features": [
+    "Year",
+    "Mileage",
+    "Engine_Size",
+    "Price",
+    "Negotiable",
+    "Make",
+    "Type",
+    "Origin",
+    "Color",
+    "Options",
+    "Fuel_Type",
+    "Region"
+  ],
+  "best_params": {
+    "model__class_weight": "balanced_subsample",
+    "model__max_depth": "None",
+    "model__max_features": "0.3",
+    "model__min_samples_leaf": "3"
+  },
+  "test_metrics": {
+    "accuracy": 0.9392436453812771,
+    "balanced acc": 0.879727730097662,
+    "precision (macro)": 0.865694470834125,
+    "recall (macro)": 0.879727730097662,
+    "F1 (macro)": 0.8725086298674065,
+    "F1 (weighted)": 0.9398154964139581,
+    "train F1 (macro)": 0.952921628873459,
+    "CV F1 (macro)": 0.8879503096519364,
+    "Manual precision": 0.7631578947368421,
+    "Manual recall": 0.7981651376146789,
+    "Manual F1": 0.7802690582959642
+  }
+}
