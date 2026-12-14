@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from src.prep import fix_engine_size
 
-# The saved pipelines contain EngineSizeImputer from src/prep.py, so the project root
+# The engine-size repair lives in src/prep.py, so the project root
 # must be importable when the models are unpickled.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
