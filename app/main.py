@@ -12,9 +12,12 @@ import time
 from typing import Literal, Optional
 
 import joblib
+import numpy as np
 import pandas as pd
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field
+
+from src.prep import fix_engine_size
 
 # The saved pipelines contain EngineSizeImputer from src/prep.py, so the project root
 # must be importable when the models are unpickled.
@@ -52,8 +55,15 @@ def known_categories(pipeline):
     return out
 
 
-PRICE_KNOWN = known_categories(price_model.regressor_)   # TransformedTargetRegressor -> inner Pipeline
+PRICE_KNOWN = known_categories(price_model)
 GEAR_KNOWN = known_categories(gear_model)
+
+
+def frame(row, medians):
+    """One car -> one-row table, with the engine size repaired and filled exactly as in training."""
+    df = pd.DataFrame([row])
+    df["Engine_Size"] = df["Engine_Size"].astype(float)
+    return fix_engine_size(df, medians)
 
 
 def category_warnings(row, known):
@@ -135,8 +145,8 @@ def health():
 def predict_price(car: PriceRequest):
     """Predict the asking price in SAR (best regression model: SVR on log-price)."""
     row = car.model_dump()
-    X = pd.DataFrame([row])[price_meta["features"]]
-    price = float(price_model.predict(X)[0])
+    X = frame(row, price_meta["engine_medians"])[price_meta["features"]]
+    price = float(np.exp(price_model.predict(X))[0])      # the model predicts log(Price)
     err = price_meta.get("median_abs_pct_error", 12.0) / 100
     warnings = category_warnings(row, PRICE_KNOWN)
     if car.Engine_Size is None:
@@ -160,7 +170,7 @@ def predict_gear(car: GearRequest):
         row["Price"] = None   # same rule as training: no real price -> missing
         if car.Price is not None and car.Price < 5000:
             warnings.append("Price below 5,000 SAR is not a real car price; it was ignored.")
-    X = pd.DataFrame([row])[gear_meta["features"]].astype({"Price": float})
+    X = frame(row, gear_meta["engine_medians"])[gear_meta["features"]].astype({"Price": float})
     proba = gear_model.predict_proba(X)[0]
     probs = {c: round(float(p), 3) for c, p in zip(gear_model.classes_, proba)}
     pred = str(gear_model.predict(X)[0])

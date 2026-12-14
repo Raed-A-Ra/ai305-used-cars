@@ -33,7 +33,7 @@ Stop and remove the container: `docker rm -f cars-api`
 | Route | Model | Input | Output |
 |---|---|---|---|
 | `GET /` | – | – | status and the test scores of both models |
-| `POST /predict/price` | SVR (best regressor, R² 0.78) | car attributes | predicted price in SAR + typical range (±12%) |
+| `POST /predict/price` | SVR (best regressor, R² 0.76) | car attributes | predicted price in SAR + typical range (±12%) |
 | `POST /predict/gear` | Random Forest (best classifier, macro-F1 0.87) | car attributes + price | `Automatic` / `Manual` + class probabilities |
 
 Example:

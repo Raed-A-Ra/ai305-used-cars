@@ -1,164 +1,107 @@
-"""Shared data loading, cleaning and preprocessing for the AI305 used-cars project.
+"""Shared loading, cleaning and preprocessing for the AI305 used-cars project.
 
-Every notebook and the deployment app import from here, so the rules are
-defined once.  Nothing in this file is fitted on data at import time: the
-transformers learn their statistics only when a Pipeline is fitted on the
-training split.
+The notebooks and the API import from here, so every rule is written once.
 """
 import os
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 RANDOM_STATE = 42
-DATASET = "turkibintalib/saudi-arabia-used-cars-dataset"
 CSV_NAME = "UsedCarsSA_Unclean_EN.csv"
+LOCAL_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", CSV_NAME)
 
-MAX_MILEAGE = 1_000_000   # km; above this the odometer value is not physically plausible
-MIN_PRICE = 5_000         # SAR; below this the "price" is a down payment / placeholder
+MAX_MILEAGE = 1_000_000   # km: above this the mileage is impossible
+MIN_PRICE = 5_000         # SAR: below this the "price" is a down payment or placeholder
 
 NUM_COLS = ["Year", "Mileage", "Engine_Size"]
 CAT_COLS = ["Make", "Type", "Origin", "Color", "Options", "Fuel_Type", "Gear_Type", "Region"]
 
 
-# --------------------------------------------------------------------------- loading
-LOCAL_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", CSV_NAME)
-
-
+# ----------------------------------------------------------------------------- loading
 def load_raw():
-    """Read the unclean English CSV: download it with kagglehub, or use the copy in data/
-    when Kaggle cannot be reached."""
+    """Download the dataset with kagglehub; use the copy in data/ if Kaggle can't be reached."""
     try:
         import kagglehub
-        path = os.path.join(kagglehub.dataset_download(DATASET), CSV_NAME)
-    except Exception as e:  # no network / no kagglehub
-        print(f"kagglehub unavailable ({type(e).__name__}); using {LOCAL_CSV}")
+        path = os.path.join(kagglehub.dataset_download("turkibintalib/saudi-arabia-used-cars-dataset"), CSV_NAME)
+    except Exception as e:
+        print(f"kagglehub failed ({type(e).__name__}), using {LOCAL_CSV}")
         path = LOCAL_CSV
     return pd.read_csv(path)
 
 
-# --------------------------------------------------------------------------- cleaning
-def clean(df_raw, verbose=False):
-    """Row-level cleaning that needs no statistics learned from data (safe before the split).
-
-    1. drop exact duplicate rows (same Link -> same listing scraped twice)
-    2. drop Link (unique URL) and Condition (always "Used")
-    3. drop rows that are identical in every remaining column (same car, two URLs)
-    4. Price: "Negotiable" -> NaN, everything else -> float
-    5. drop rows with Mileage > MAX_MILEAGE
-    """
-    log = {"raw": len(df_raw)}
-    df = df_raw.drop_duplicates()
-    log["after exact duplicates"] = len(df)
-    df = df.drop(columns=["Link", "Condition"]).drop_duplicates()
-    log["after content duplicates"] = len(df)
+# ----------------------------------------------------------------------------- cleaning (before the split)
+def clean(df_raw):
+    """Fixed rules that learn nothing from the data, so they are safe before the split."""
+    df = df_raw.drop_duplicates()                                   # same listing scraped twice
+    df = df.drop(columns=["Link", "Condition"]).drop_duplicates()   # same car posted with two links
     df = df.copy()
-    df["Price"] = pd.to_numeric(df["Price"], errors="coerce")
-    df = df[df["Mileage"] <= MAX_MILEAGE]
-    log["after mileage > 1M removed"] = len(df)
-    df = df.reset_index(drop=True)
-    if verbose:
-        for k, v in log.items():
-            print(f"{k:<28}{v:>6}")
-    return df
+    df["Price"] = pd.to_numeric(df["Price"], errors="coerce")       # "Negotiable" -> NaN
+    df = df[df["Mileage"] <= MAX_MILEAGE]                           # impossible mileage
+    return df.reset_index(drop=True)
 
 
 def regression_set(df):
-    """Rows with a usable price label: not Negotiable and at least MIN_PRICE SAR."""
-    return df[df["Price"].notna() & (df["Price"] >= MIN_PRICE)].reset_index(drop=True)
+    """Rows with a real price: not negotiable and at least MIN_PRICE SAR."""
+    return df[df["Price"] >= MIN_PRICE].reset_index(drop=True)
 
 
-def add_price_feature(df):
-    """For classification, Price is an input. Prices under MIN_PRICE are not real prices,
-    so they are treated like a missing (negotiable) price."""
+# ----------------------------------------------------------------------------- engine size (after the split)
+def _model(df):
+    """Make + Type, because some model names (e.g. 'Other', 'GS') exist under several makes."""
+    return df["Make"] + " " + df["Type"]
+
+
+def engine_medians(train):
+    """Learn the typical engine size of every car model from the TRAIN set only."""
+    model = _model(train)
+    return {
+        "by_model": train.groupby(model)["Engine_Size"].median().dropna().to_dict(),
+        "rows_by_model": train.groupby(model)["Engine_Size"].count().to_dict(),
+        "by_make": train.groupby("Make")["Engine_Size"].median().dropna().to_dict(),
+        "overall": float(train["Engine_Size"].median()),
+    }
+
+
+def fix_engine_size(df, medians):
+    """1) An engine under half or over double its model's typical size is a typo -> missing.
+       2) Fill missing sizes with the model's median, else the make's, else the overall median."""
     df = df.copy()
-    df.loc[df["Price"] < MIN_PRICE, "Price"] = np.nan
+    model = _model(df)
+    typical = model.map(medians["by_model"])
+    enough_rows = model.map(medians["rows_by_model"]).fillna(0) >= 5      # trust the median only with 5+ cars
+    ratio = df["Engine_Size"] / typical
+    df.loc[enough_rows & ((ratio < 0.5) | (ratio > 2)), "Engine_Size"] = np.nan
+    df["Engine_Size"] = (df["Engine_Size"].fillna(typical)
+                         .fillna(df["Make"].map(medians["by_make"]))
+                         .fillna(medians["overall"]))
     return df
 
 
-# --------------------------------------------------------------------------- transformers
-class EngineSizeImputer(BaseEstimator, TransformerMixin):
-    """Repair Engine_Size using what the training split says about each car model.
-
-    * Values under half or over double the training median of the same Make+Type
-      (for models with at least `min_rows` training rows) are treated as typos
-      (e.g. a Land Cruiser listed at 1.8 L) and set to missing.
-    * Missing values are filled with the Make+Type median, falling back to the Make
-      median, then the global median.
-    * Adds an Engine_imputed flag (1 = value was missing or repaired).
-
-    Learned on the training split only (inside the Pipeline), so no test information leaks.
-    """
-
-    def __init__(self, min_rows=5, ratio=2.0):
-        self.min_rows = min_rows
-        self.ratio = ratio
-
-    def fit(self, X, y=None):
-        e = X[["Make", "Type", "Engine_Size"]]
-        g = e.groupby(["Make", "Type"])["Engine_Size"]
-        self.by_type_ = g.median().dropna().to_dict()
-        self.type_rows_ = g.count().to_dict()
-        self.by_make_ = e.groupby("Make")["Engine_Size"].median().dropna().to_dict()
-        self.global_ = float(e["Engine_Size"].median())
-        return self
-
-    def transform(self, X):
-        X = X.copy()
-        keys = list(zip(X["Make"], X["Type"]))
-        ref = np.array([self.by_type_.get(k, np.nan) if self.type_rows_.get(k, 0) >= self.min_rows else np.nan
-                        for k in keys], dtype=float)
-        eng = X["Engine_Size"].to_numpy(dtype=float, copy=True)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            bad = (eng / ref > self.ratio) | (eng / ref < 1 / self.ratio)
-        eng[bad] = np.nan
-        missing = np.isnan(eng)
-        X["Engine_imputed"] = missing.astype(int)
-        for i in np.flatnonzero(missing):
-            mk, tp = keys[i]
-            eng[i] = self.by_type_.get((mk, tp), self.by_make_.get(mk, self.global_))
-        X["Engine_Size"] = eng
-        return X
-
-
-def make_preprocessor(num_cols, cat_cols, log_cols=("Mileage",), min_frequency=10):
-    """ColumnTransformer: median-impute + (log) + scale numerics; impute + one-hot categoricals.
-
-    Rare categories (fewer than `min_frequency` training rows) are merged into one
-    "infrequent" column, and unseen categories at prediction time map to it too.
-    """
+# ----------------------------------------------------------------------------- model pipeline
+def make_pipeline(model, num_cols, cat_cols, log_cols=("Mileage",), oversample=False):
+    """Numbers: fill missing with the median, log the skewed ones, scale.
+       Categories: fill missing with 'Missing', one-hot encode (categories with < 10 train rows are merged).
+       oversample=True copies minority-class rows before the model (training folds only), for the MLP."""
     log_cols = [c for c in num_cols if c in log_cols]
     plain_cols = [c for c in num_cols if c not in log_cols]
-    num_plain = Pipeline([
-        ("impute", SimpleImputer(strategy="median")),
-        ("scale", StandardScaler()),
+    prep = ColumnTransformer([
+        ("num", Pipeline([("impute", SimpleImputer(strategy="median")),
+                          ("scale", StandardScaler())]), plain_cols),
+        ("log", Pipeline([("impute", SimpleImputer(strategy="median")),
+                          ("log", FunctionTransformer(np.log1p)),
+                          ("scale", StandardScaler())]), log_cols),
+        ("cat", Pipeline([("impute", SimpleImputer(strategy="constant", fill_value="Missing")),
+                          ("onehot", OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=10,
+                                                   sparse_output=False))]), list(cat_cols)),
     ])
-    num_log = Pipeline([
-        ("impute", SimpleImputer(strategy="median")),
-        ("log", FunctionTransformer(np.log1p, feature_names_out="one-to-one")),
-        ("scale", StandardScaler()),
-    ])
-    cat = Pipeline([
-        ("impute", SimpleImputer(strategy="constant", fill_value="Missing")),
-        ("onehot", OneHotEncoder(handle_unknown="infrequent_if_exist",
-                                 min_frequency=min_frequency, sparse_output=False)),
-    ])
-    transformers = [("num", num_plain, plain_cols + ["Engine_imputed"]),
-                    ("cat", cat, list(cat_cols))]
-    if log_cols:
-        transformers.insert(1, ("log", num_log, log_cols))
-    return ColumnTransformer(transformers)
-
-
-def make_pipeline(model, num_cols, cat_cols, log_cols=("Mileage",), min_frequency=10):
-    """Full pipeline: Engine_Size imputation -> column preprocessing -> model."""
-    return Pipeline([
-        ("engine", EngineSizeImputer()),
-        ("prep", make_preprocessor(num_cols, cat_cols, log_cols, min_frequency)),
-        ("model", model),
-    ])
+    if oversample:
+        from imblearn.over_sampling import RandomOverSampler
+        from imblearn.pipeline import Pipeline as ImbPipeline
+        return ImbPipeline([("prep", prep), ("oversample", RandomOverSampler(random_state=RANDOM_STATE)),
+                            ("model", model)])
+    return Pipeline([("prep", prep), ("model", model)])
